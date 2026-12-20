@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rolodex &middot; South Portland Metro APA</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!--
+================================================================================
+Rolodex - rolodex/index.html  (public)
+================================================================================
+PURPOSE
+  A captain signs in with their email and presses one button. A computer of the
+  league's, which holds the member list, then emails that address its players'
+  phones and emails and the other captains in its division. This page never
+  shows a contact detail, and never says whether an address belongs to anyone.
+  Plan: tools/claude/briefs/2026-12-15-rolodex-redesign.md. Source and tests:
+  C:\Users\ptsol\Slate2\rolodex (page/index.html, checks/page.test.mjs).
+
+DEPENDENCIES
+  The league mailer (tools/claude/rolodex-mailer/Code.gs): me_link and me_open,
+  the sign-in shared with the other new player pages (spec:
+  tools/claude/briefs/2026-12-15-player-email-sign-in.md), and rolodex_can,
+  rolodex_ask, rolodex_connect. No database, no key, no member lookup.
+
+SIGNED IN
+  localStorage 'spm.me.v1' holds the session, a plain string, shared with every
+  new player page. Links carry a proof after the #: #k= signs in, #p= connects
+  the league's computer (only the office gets those). Each is taken out of the
+  address bar before it is used.
+
+PRECONDITIONS THAT WILL BITE YOU
+  1. Posts to the mailer are text/plain: application/json starts a CORS
+     preflight Apps Script cannot answer.
+  2. Every answer about "can the league send" is the same for everybody.
+     Never add an answer that depends on the address.
+  3. Never write an arrow as two dashes plus a closing angle bracket in here:
+     it ends this comment.
+================================================================================
+-->
+<style>
+:root{
+  --spm-primary:#ea002a; --spm-accent:#0031a1;
+  --bg:#f5f5f5; --card:#ffffff; --border:#e1e1e1; --text:#1f1f1f; --muted:#666;
+  --ok-bg:#e8f0fe; --ok-border:#afc6f0; --ok-text:#1a3b6b;
+  --field-border:#878787; --err-text:#c8001f;
+  --pad:14px; --gap:10px; --radius:16px;
+}
+@media(min-width:600px){ :root{ --pad:18px; --gap:14px; --radius:20px } }
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{margin:0;padding:0;width:100%;background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  font-size:16px;line-height:1.45;-webkit-text-size-adjust:100%}
+.spm-page{width:100%;max-width:560px;margin:0 auto;padding:10px 12px 0}
+.spm-header{border-radius:var(--radius);padding:16px 18px;color:#fff;
+  background:linear-gradient(135deg,var(--spm-primary),var(--spm-accent));
+  box-shadow:0 6px 18px rgba(0,0,0,.25);text-align:center;margin-bottom:var(--gap)}
+.spm-header h1{margin:0;font-size:clamp(1.15rem,.95rem + 1.4vw,1.75rem);font-weight:900;letter-spacing:-.02em}
+.spm-header .spm-subtitle{margin:2px 0 0;font-size:clamp(.95rem,.8rem + .8vw,1.3rem);font-weight:500;font-style:italic}
+.spm-card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+  padding:var(--pad);box-shadow:0 3px 10px rgba(0,0,0,.08);margin-bottom:var(--gap)}
+.spm-card p{margin:0 0 12px}
+.spm-card p:last-child{margin-bottom:0}
+.spm-btn{display:inline-block;border:none;border-radius:999px;padding:14px 24px;font-weight:700;width:100%;
+  font-size:1.05rem;cursor:pointer;text-decoration:none;text-align:center;min-height:48px;font-family:inherit}
+.spm-btn:disabled{opacity:.55;cursor:default}
+.spm-btn-primary{background:linear-gradient(135deg,var(--spm-primary),var(--spm-accent));color:#fff}
+.spm-btn:focus-visible,a:focus-visible{outline:3px solid var(--spm-accent);outline-offset:3px}
+.spm-footer{text-align:center;font-size:.82rem;color:var(--muted);padding:16px 0}
+.field{margin:0 0 12px}
+.field label{display:block;font-weight:700;font-size:.9rem;margin-bottom:4px}
+.field input{width:100%;padding:10px 12px;font-size:1rem;font-family:inherit;color:var(--text);background:#fff;
+  border:2px solid var(--field-border);border-radius:11px;min-height:48px}
+.field input:focus-visible{outline:3px solid var(--spm-accent);outline-offset:2px}
+.field input.bad{border-color:var(--spm-primary);background:#fff6f7}
+.fe{margin:5px 0 0;font-size:.88rem;font-weight:700;color:var(--err-text)}
+.fe:empty{display:none}
+.note{margin:0 0 var(--gap);padding:12px 14px;border-radius:14px;background:var(--ok-bg);border:1px solid var(--ok-border);color:var(--ok-text);font-weight:700}
+.note.bad{background:#fff6f7;border-color:var(--spm-primary);color:var(--err-text)}
+.note:empty{display:none}
+.status{display:flex;gap:10px;align-items:flex-start;font-size:.95rem}
+.dot{flex:0 0 auto;width:14px;height:14px;border-radius:50%;margin-top:4px;background:#0a6b3a}
+.status.off .dot{background:var(--spm-primary)}
+.me-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin:0 4px var(--gap);font-size:.92rem;color:var(--muted)}
+.me-bar b{color:var(--text);overflow-wrap:anywhere}
+.lnk{border:0;background:none;color:var(--spm-accent);font:inherit;font-weight:700;text-decoration:underline;min-height:44px;padding:0 4px;cursor:pointer}
+.lnk:focus-visible{outline:3px solid var(--spm-accent);outline-offset:2px;border-radius:6px}
+.small{font-size:.88rem;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="spm-page">
+  <header class="spm-header"><h1>Rolodex</h1><p class="spm-subtitle">Your team's contacts, by email</p></header>
+  <p class="note" id="note" role="status" aria-live="polite"></p>
+
+  <section class="spm-card" id="out" hidden>
+    <p>Captains: we email you your players' phone numbers and email addresses, and the other captains in your division.</p>
+    <p>First, sign in. We send a link to your email: use the address the league has for you.</p>
+    <form id="link-form" novalidate>
+      <div class="field"><label for="email">Your email</label>
+        <input id="email" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" aria-describedby="email-err">
+        <p class="fe" id="email-err" role="alert"></p></div>
+      <button class="spm-btn spm-btn-primary" id="link-go" type="submit">Email me a sign-in link</button>
+    </form>
+  </section>
+
+  <section id="in" hidden>
+    <div class="me-bar"><span>Signed in as <b id="me-email"></b></span><button type="button" class="lnk" id="sign-out">Sign out</button></div>
+    <div class="spm-card">
+      <p>We'll email your contacts to that address: one email for each team you captain.</p>
+      <button class="spm-btn spm-btn-primary" id="ask" type="button">Send my contacts</button>
+    </div>
+  </section>
+
+  <section class="spm-card" id="pair" hidden>
+    <p><b>Connect the league's computer to Rolodex.</b></p>
+    <p>Only if you just turned Rolodex on in Slate. Type the six digits Slate shows.</p>
+    <form id="pair-form" novalidate>
+      <div class="field"><label for="pair-code">Six digits from Slate</label>
+        <input id="pair-code" type="text" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="pair-err">
+        <p class="fe" id="pair-err" role="alert"></p></div>
+      <button class="spm-btn spm-btn-primary" id="pair-go" type="submit">Connect it</button>
+    </form>
+  </section>
+
+  <section class="spm-card" id="can-card" hidden><div class="status" id="can"><span class="dot" aria-hidden="true"></span><span id="can-words"></span></div></section>
+  <footer class="spm-footer">South Portland Metro APA &middot; Please keep your players' details private.</footer>
+</div>
+<script>
+'use strict';
+var GAS = 'https://script.google.com/macros/s/AKfycbzGTzkBRTrIIP_tD6sbtOOUmNZkXDdtxPoO4c8fdWt5h3tZFueNSISPv8Q3LWStx73Whw/exec';
+var ME_KEY = 'spm.me.v1';            /* shared with the other new player pages: a plain string, nothing else */
+function $(id) { return document.getElementById(id); }
+function note(words, bad) { $('note').textContent = words || ''; $('note').classList.toggle('bad', !!bad); }
+function myProof() { try { return localStorage.getItem(ME_KEY) || ''; } catch (e) { return ''; } }
+function keepProof(p) { try { if (p) localStorage.setItem(ME_KEY, p); else localStorage.removeItem(ME_KEY); } catch (e) {} }
+/* The address in a session, read from the session itself: this page keeps nothing else. */
+function emailOf(p) { try { var s = String(p).split('.')[4]; s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return decodeURIComponent(escape(atob(s))); } catch (e) { return ''; } }
+function post(payload) {
+  var ctl = window.AbortController ? new AbortController() : null, t = setTimeout(function () { if (ctl) ctl.abort(); }, 40000);
+  return fetch(GAS, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload), redirect: 'follow', signal: ctl ? ctl.signal : undefined })
+    .then(function (r) { return r.json(); }).then(function (j) { clearTimeout(t); return j; }, function () { clearTimeout(t); throw new Error('We did not hear back. Check your connection and try again.'); });
+}
+var can = null;
+function drawCan() {
+  if (!can) { $('can-card').hidden = true; return; }
+  var signedIn = !!myProof(), words;
+  if (can.on === false) words = 'Rolodex isn\'t running right now. Ask the league office for your contacts, or try again later.';
+  else if (can.can) words = 'The league can send contacts right now. They usually arrive within a few minutes.';
+  else words = 'The league can\'t send contacts right now. You can still ask: your request waits, and you get an email when it goes. If it can\'t go within 3 days, we email you to say so.';
+  if (!signedIn && !can.links) words += ' No more sign-in links can be sent right now. Try again in a few hours.';
+  $('can').classList.toggle('off', !can.can); $('can-words').textContent = words; $('can-card').hidden = !!$('pair').hidden === false;
+}
+function lookCan() { return post({ action: 'rolodex_can' }).then(function (r) { if (r && r.ok) { can = { can: r.can === true, links: r.links === true, on: r.on !== false }; drawCan(); } }, function () {}); }
+function layout() {
+  var p = myProof(); $('in').hidden = !p; $('out').hidden = !!p || !$('pair').hidden;
+  if (p) $('me-email').textContent = emailOf(p);
+  drawCan();
+}
+function signedOut(words) { keepProof(''); layout(); if (words) note(words, true); }
+
+/* ---- a link from an email: #k= signs in, #p= connects the league's computer ---- */
+function openLink() {
+  var m = (location.hash || '').match(/^#([kp])=(.+)$/);
+  if (!m) return;
+  history.replaceState({}, '', location.pathname + location.search);      /* out of the address bar and history first */
+  if (m[1] === 'p') { pairWith(m[2]); return; }
+  note('Signing you in...');
+  post({ action: 'me_open', k: m[2] }).then(function (r) {
+    if (r && r.ok && r.me) { keepProof(r.me); note(''); layout(); return; }
+    note(myProof() ? 'That link has run out, but you are still signed in.' : 'That link does not work any more. We can send you a new one.', !myProof()); layout();
+  }, function (e) { note(e.message, true); });
+}
+var pairing = '';
+function pairWith(p) { pairing = p; $('pair-go').disabled = false; $('pair-code').value = ''; $('pair-err').textContent = ''; $('pair').hidden = false; $('in').hidden = true; $('out').hidden = true; $('can-card').hidden = true; note(''); }
+/* The digits are typed, never shown: a link that somebody else asked for can't be connected by a glance and a click. */
+$('pair-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var b = $('pair-go'), code = $('pair-code').value.replace(/\s/g, '');
+  if (!/^[0-9]{6}$/.test(code)) { $('pair-err').textContent = 'Type the six digits Slate shows.'; $('pair-code').focus(); return; }
+  $('pair-err').textContent = ''; b.disabled = true;
+  post({ action: 'rolodex_connect', p: pairing, code: code }).then(function (r) {
+    if (r && r.ok) { note('Connected. Slate\'s Rolodex tab will say so within a minute.'); $('pair').hidden = true; return; }
+    if (r && r.why === 'code') { $('pair-err').textContent = 'Those aren\'t the digits Slate shows. If Slate shows none, this link isn\'t for your computer: don\'t connect it.'; b.disabled = false; return; }
+    note(r && r.code === 'auth' ? 'That link has run out. Turn Rolodex on again in Slate to get a new one.' : 'It did not connect. Try the link again in a minute.', true); b.disabled = false;
+  }, function (x) { note(x.message, true); b.disabled = false; });
+});
+
+/* ---- signed out: ask for a link ---- */
+function emailMsg(v) { return /^[^@\s,;:\/<>"()]+@[^@\s,;:\/<>"()]+\.[^@\s,;:\/<>"().]{2,}$/.test(v) && v.length <= 120 ? '' : 'That email address does not look right.'; }
+$('link-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var v = $('email').value.trim(), m = v ? emailMsg(v) : 'Type your email address.';
+  $('email-err').textContent = m; $('email').classList.toggle('bad', !!m); if (m) { $('email').setAttribute('aria-invalid', 'true'); $('email').focus(); return; }
+  $('email').removeAttribute('aria-invalid');
+  var b = $('link-go'); b.disabled = true; b.textContent = 'Sending...';
+  post({ action: 'me_link', email: v, page: 'rolodex' }).then(function (r) {
+    if (!r || !r.ok) throw new Error((r && r.error) || 'We could not send it. Try again in a minute.');
+    note('If a link can be sent to ' + v + ', it is on its way. It works for 30 minutes. Look in spam too.');
+  })['catch'](function (x) { note(x.message, true); }).then(function () { b.disabled = false; b.textContent = 'Email me a sign-in link'; });
+});
+
+/* ---- signed in: one press ---- */
+var ASKED = {
+  hour: 'You asked less than an hour ago. Look for that email first: it can take a few minutes, and it may be in spam.',
+  day: 'You have asked three times today. Try again tomorrow, or reply to one of our emails.',
+  full: 'Too many people are waiting right now. Try again later.',
+  off: 'Rolodex isn\'t running right now. Ask the league office for your contacts, or try again later.'
+};
+$('ask').addEventListener('click', function () {
+  var b = this; b.disabled = true; b.textContent = 'Asking...';
+  post({ action: 'rolodex_ask', me: myProof() }).then(function (r) {
+    if (r && r.code === 'auth') { signedOut('You were signed out. Sign in again to ask.'); return; }
+    if (!r || !r.ok) { note(ASKED[r && r.why] || 'Something went wrong. Try again in a minute.', true); return; }
+    if (typeof r.can === 'boolean') { can = { can: r.can, links: can ? can.links : true, on: true }; drawCan(); }
+    var later = r.can ? ' It can take a few minutes. Look in spam too.' : ' The league can\'t send right now, so it may take longer: up to 3 days.';
+    note((r.already ? 'You have already asked. Look for an email from us.' : 'Asked. Look for an email from us.') + later);
+  }, function (e) { note(e.message + ' Pressing again is safe: you will not be sent anything twice.', true); }).then(function () { b.disabled = false; b.textContent = 'Send my contacts'; });
+});
+$('sign-out').addEventListener('click', function () { keepProof(''); note('You are signed out on this phone.'); layout(); });
+window.addEventListener('hashchange', openLink);         /* the link tapped while this page is already open */
+document.addEventListener('visibilitychange', function () { if (!document.hidden) lookCan(); });
+
+openLink(); layout(); lookCan();
+</script>
+</body>
+</html>
